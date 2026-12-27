@@ -1,0 +1,6 @@
+{
+  "name": "Alder & Co. — Creator Portal",
+  "description": "Invite-only brand-to-influencer collaboration agency portal connecting selected Instagram creators with consumer brands.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

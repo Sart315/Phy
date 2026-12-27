@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-source-sans), "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-lora), "Lora", Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --bone: #f2efe9;
+  --bone-muted: #e5e0d7;
+  --bone-border: #d9d3c7;
+  --white: #ffffff;
+  --black: #0f0f0f;
+  --ink-secondary: #4a4742;
+  --ink-tertiary: #66615a;
+}
+
+.dark {
+  --bone: #121211;
+  --bone-muted: #242321;
+  --bone-border: #2f2e2b;
+  --white: #1b1b19;
+  --black: #f2efe9;
+  --ink-secondary: #b8b3aa;
+  --ink-tertiary: #948f86;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+}
+
+html {
+  background-color: var(--bone);
+  color: var(--black);
+  font-size: 16.5px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--bone);
+  color: var(--black);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+
+/* Eliminate mobile 300ms tap delay and gray tap flash for instant single-tap response */
+a,
+button,
+input,
+label,
+[role="button"],
+[role="menuitem"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
