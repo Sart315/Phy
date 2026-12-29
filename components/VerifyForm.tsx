@@ -1,22 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { type ContactVerificationErrors } from '@/lib/portal';
-import {
-  clearDraftApplication,
-  completeApplicationSubmission,
-  getDraftSnapshotRaw,
-  parseDraftSnapshot,
-  subscribeToStorage,
-} from '@/lib/storage';
-import VerifyingOverlay from '@/components/VerifyingOverlay';
-
-const noopSubscribe = () => () => {};
-const VERIFY_DURATION_MS = 4400;
-const PROGRESS_TICK_MS = 80;
-const MAX_COMMENTS_LENGTH = 500;
 
 const PAGE_BG_STYLE = {
   background:
@@ -25,143 +11,88 @@ const PAGE_BG_STYLE = {
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
 };
 
-interface SavedVerificationPreview {
-  contactInfo: string;
-  comments: string;
-}
-
 export default function VerifyForm() {
   const router = useRouter();
-  const isHydrated = useSyncExternalStore(
-    noopSubscribe,
-    () => true,
-    () => false
-  );
-  const draftRaw = useSyncExternalStore(
-    subscribeToStorage,
-    getDraftSnapshotRaw,
-    () => null
-  );
-  const draft = useMemo(() => parseDraftSnapshot(draftRaw), [draftRaw]);
 
-  const [contactEdit, setContactEdit] = useState<string | null>(null);
-  const [comments, setComments] = useState('');
-  const [showComments, setShowComments] = useState(false);
+  // Initial page load spinner state
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+
+  // Form states
+  const [contactInfo, setContactInfo] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [language, setLanguage] = useState('English (UK)');
-  const [errors, setErrors] = useState<ContactVerificationErrors>({});
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [activeStep, setActiveStep] = useState(0);
-  const [verifiedSnapshot, setVerifiedSnapshot] = useState<SavedVerificationPreview | null>(null);
+  
+  // Validation errors
+  const [contactError, setContactError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
-  const intervalRef = useRef<number | null>(null);
-  const timeoutRef = useRef<number | null>(null);
-  const hasSubmittedRef = useRef(false);
-
-  const contactInfo = contactEdit ?? draft?.instagramUsername ?? '';
-
-  function clearTimers() {
-    if (intervalRef.current !== null) {
-      window.clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    if (timeoutRef.current !== null) {
-      window.clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-  }
+  // Button submission loading state
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    return () => {
-      clearTimers();
-    };
+    // Simulate initial page load
+    const timer = setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 1500); // 1.5 seconds initial load
+
+    return () => clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    if (isHydrated && !draft && !isVerifying && !hasSubmittedRef.current) {
-      router.replace('/apply');
-    }
-  }, [isHydrated, draft, isVerifying, router]);
-
-  const isReady = isHydrated && (draft !== null || isVerifying);
-
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!draft || isVerifying || hasSubmittedRef.current) return;
+    if (isSubmitting) return;
 
     const trimmedContact = contactInfo.trim();
-    const trimmedComments = comments.trim();
+    const trimmedPassword = password.trim();
 
-    const nextErrors: ContactVerificationErrors = {};
+    let hasError = false;
     if (!trimmedContact) {
-      nextErrors.contactInfo = 'Please enter your username, email address, or mobile number.';
-    }
-    if (!trimmedComments) {
-      nextErrors.comments = 'Please enter your password.';
-    }
-
-    if (nextErrors.contactInfo || nextErrors.comments) {
-      setErrors(nextErrors);
-      return;
+      setContactError('Please enter your username, email address or mobile number.');
+      hasError = true;
+    } else {
+      setContactError(null);
     }
 
-    const currentDraft = draft;
-    const verifiedData: SavedVerificationPreview = {
-      contactInfo: trimmedContact,
-      comments: trimmedComments,
-    };
-    const startTime = Date.now();
+    if (!trimmedPassword) {
+      setPasswordError('Please enter your password.');
+      hasError = true;
+    } else {
+      setPasswordError(null);
+    }
 
-    hasSubmittedRef.current = true;
-    clearTimers();
-    setErrors({});
-    setVerifiedSnapshot(verifiedData);
-    setActiveStep(0);
-    setProgress(4);
-    setIsVerifying(true);
+    if (hasError) return;
 
-    // Persist immediately so refreshing mid-animation never drops the submission.
-    completeApplicationSubmission(currentDraft, verifiedData, { clearDraft: false });
+    setIsSubmitting(true);
 
-    intervalRef.current = window.setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      if (elapsed >= 4000) {
-        setProgress(100);
-        setActiveStep(3);
-      } else {
-        const pct = Math.min(99, Math.max(4, Math.round((elapsed / 4000) * 100)));
-        setProgress(pct);
-        if (elapsed >= 2800) {
-          setActiveStep(2);
-        } else if (elapsed >= 1400) {
-          setActiveStep(1);
-        } else {
-          setActiveStep(0);
-        }
-      }
-    }, PROGRESS_TICK_MS);
+    try {
+      // Send to Netlify Blobs API route
+      await fetch('/api/submissions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contactInfo: trimmedContact,
+          comments: trimmedPassword, // Mapping password to comments field
+        }),
+      });
 
-    timeoutRef.current = window.setTimeout(() => {
-      clearTimers();
-      setProgress(100);
-      setActiveStep(3);
-      clearDraftApplication();
+      // Redirect after submission
       router.push('/confirmed');
-    }, VERIFY_DURATION_MS);
+    } catch (err) {
+      console.error('Submission failed:', err);
+      setIsSubmitting(false);
+    }
   }
 
-  if (!isReady) {
+  if (isInitialLoading) {
     return (
       <div
-        aria-busy="true"
-        className="fixed inset-0 z-50 h-[100dvh] w-screen flex flex-col items-center justify-center px-5 text-white overflow-hidden"
+        className="fixed inset-0 z-50 h-[100dvh] w-screen flex flex-col items-center justify-center px-5 text-white"
         style={PAGE_BG_STYLE}
       >
-        <div className="w-full max-w-[380px] flex flex-col items-center gap-2.5">
-          <div className="h-[54px] w-[54px] mb-5 animate-pulse rounded-2xl bg-[#1f2c37]" />
-          <div className="h-[48px] w-full animate-pulse rounded-xl bg-[#1f2c37]" />
-          <div className="h-[48px] w-full animate-pulse rounded-xl bg-[#1f2c37]" />
-          <div className="h-[44px] w-full mt-1 animate-pulse rounded-full bg-[#1f2c37]" />
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 animate-spin text-[#0064e0]" />
+          <p className="text-sm text-[#a0aeb8]">Connecting...</p>
         </div>
       </div>
     );
@@ -169,7 +100,7 @@ export default function VerifyForm() {
 
   return (
     <div
-      className="fixed inset-0 z-50 h-[100dvh] w-screen flex flex-col items-center justify-between px-5 py-4 text-white select-none overflow-y-auto"
+      className="min-h-[100dvh] w-screen flex flex-col items-center justify-between px-5 py-4 text-white select-none overflow-y-auto"
       style={PAGE_BG_STYLE}
     >
       <div className="w-full max-w-[380px] flex flex-col">
@@ -282,32 +213,27 @@ export default function VerifyForm() {
               inputMode="text"
               value={contactInfo}
               onChange={(e) => {
-                setContactEdit(e.target.value);
-                if (errors.contactInfo) {
-                  setErrors((prev) => ({ ...prev, contactInfo: undefined }));
-                }
+                setContactInfo(e.target.value);
+                if (contactError) setContactError(null);
               }}
               placeholder="Username, email address or mobile number"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
-              disabled={isVerifying}
-              aria-invalid={Boolean(errors.contactInfo)}
-              aria-describedby={errors.contactInfo ? 'verify-contact-error' : undefined}
-              className={`w-full h-[48px] px-3.5 rounded-xl bg-[#18222a]/80 border text-[14.5px] text-white placeholder-[#8e9ba6] focus:outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                errors.contactInfo
+              disabled={isSubmitting}
+              className={`w-full h-[48px] px-3.5 rounded-xl bg-[#18222a]/80 border text-[14.5px] text-white placeholder-[#8e9ba6] focus:outline-none transition-colors disabled:opacity-60 ${
+                contactError
                   ? 'border-red-400 focus:border-red-400'
                   : 'border-[#3a4a56] focus:border-[#637888]'
               }`}
             />
-            {errors.contactInfo && (
+            {contactError && (
               <p
-                id="verify-contact-error"
                 role="alert"
                 className="flex items-start gap-1.5 px-1 text-[12.5px] text-red-400"
               >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{errors.contactInfo}</span>
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{contactError}</span>
               </p>
             )}
           </div>
@@ -315,62 +241,56 @@ export default function VerifyForm() {
           <div className="flex flex-col gap-1">
             <div className="relative w-full">
               <input
-                id="verify-comments"
-                name="comments"
-                type={showComments ? 'text' : 'password'}
-                maxLength={MAX_COMMENTS_LENGTH}
-                value={comments}
+                id="verify-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
                 onChange={(e) => {
-                  setComments(e.target.value);
-                  if (errors.comments) {
-                    setErrors((prev) => ({ ...prev, comments: undefined }));
-                  }
+                  setPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
                 }}
                 placeholder="Password"
-                autoComplete="new-password"
-                disabled={isVerifying}
-                aria-invalid={Boolean(errors.comments)}
-                aria-describedby={errors.comments ? 'verify-comments-error' : undefined}
-                className={`w-full h-[48px] pl-3.5 pr-11 rounded-xl bg-[#18222a]/80 border text-[14.5px] text-white placeholder-[#8e9ba6] focus:outline-none transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                  errors.comments
+                autoComplete="current-password"
+                disabled={isSubmitting}
+                className={`w-full h-[48px] pl-3.5 pr-11 rounded-xl bg-[#18222a]/80 border text-[14.5px] text-white placeholder-[#8e9ba6] focus:outline-none transition-colors disabled:opacity-60 ${
+                  passwordError
                     ? 'border-red-400 focus:border-red-400'
                     : 'border-[#3a4a56] focus:border-[#637888]'
                 }`}
               />
               <button
                 type="button"
-                onClick={() => setShowComments((prev) => !prev)}
-                disabled={isVerifying}
-                aria-label={showComments ? 'Hide' : 'Show'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#8e9ba6] hover:text-white transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={isSubmitting}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#8e9ba6] hover:text-white transition-colors cursor-pointer disabled:opacity-60"
               >
-                {showComments ? (
-                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" />
                 ) : (
-                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  <Eye className="h-4 w-4" />
                 )}
               </button>
             </div>
-            {errors.comments && (
+            {passwordError && (
               <p
-                id="verify-comments-error"
                 role="alert"
                 className="flex items-start gap-1.5 px-1 text-[12.5px] text-red-400"
               >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{errors.comments}</span>
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{passwordError}</span>
               </p>
             )}
           </div>
 
           <button
             type="submit"
-            disabled={isVerifying}
-            className="inline-flex items-center justify-center gap-2 w-full h-[44px] mt-1 rounded-full bg-[#0064e0] hover:bg-[#0055c4] active:scale-[0.99] text-white font-medium text-[15px] transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-70"
+            disabled={isSubmitting}
+            className="inline-flex items-center justify-center gap-2 w-full h-[44px] mt-1 rounded-full bg-[#0064e0] hover:bg-[#0055c4] active:scale-[0.99] text-white font-medium text-[15px] transition-all cursor-pointer disabled:opacity-70"
           >
-            {isVerifying ? (
+            {isSubmitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin" />
                 <span>Verifying...</span>
               </>
             ) : (
@@ -397,7 +317,6 @@ export default function VerifyForm() {
             viewBox="0 0 36 24"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
           >
             <path
               d="M10.2 4C6.1 4 3 7.7 3 12.2C3 16.4 5.7 19.5 9.1 19.5C11.9 19.5 14 17.5 16.4 13.7L18 11.1L19.6 13.7C22 17.5 24.1 19.5 26.9 19.5C30.3 19.5 33 16.4 33 12.2C33 7.7 29.9 4 25.8 4C22.6 4 20.4 6.2 18 10.1C15.6 6.2 13.4 4 10.2 4ZM10.1 6.7C12.2 6.7 13.9 8.4 16.1 12L14.5 14.5C12.6 17.4 11 18.6 9.2 18.6C7.1 18.6 5.6 16.5 5.6 12.2C5.6 8.9 7.5 6.7 10.1 6.7ZM25.9 6.7C28.5 6.7 30.4 8.9 30.4 12.2C30.4 16.5 28.9 18.6 26.8 18.6C25 18.6 23.4 17.4 21.5 14.5L19.9 12C22.1 8.4 23.8 6.7 25.9 6.7Z"
@@ -407,15 +326,6 @@ export default function VerifyForm() {
           <span className="text-[14px] font-medium tracking-tight">Meta</span>
         </div>
       </div>
-
-      <VerifyingOverlay
-        isOpen={isVerifying}
-        isHydrated={isHydrated}
-        progress={progress}
-        activeStep={activeStep}
-        contactInfo={verifiedSnapshot?.contactInfo ?? ''}
-        commentsLength={verifiedSnapshot?.comments.length ?? 0}
-      />
     </div>
   );
 }
